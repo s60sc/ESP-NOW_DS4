@@ -12,7 +12,7 @@
 
 #define ESPNOW_SENDER // comment out for Receiver
 
-#define USE_SECURE true // set to true to add encryption, false for plaintext
+#define USE_SECURE false // set to true to add encryption, false for plaintext
 
 /*
  If using USE_SECURE true
@@ -61,7 +61,7 @@ $h = $b | ForEach-Object { '0x{0:X2}' -f $_ }
 #define INCLUDE_DS4 true
 
 #define APP_NAME "ESP-NOW_DS4"
-#define APP_VER "1.0"
+#define APP_VER "1.1"
 
 #define ESPNOW_STACK_SIZE (1024 * 3)
 #define ESPNOW_PRI 4

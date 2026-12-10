@@ -20,6 +20,7 @@ bool appSetup() {
   // start wifi to open channel
   WiFi.AP.begin();
   WiFi.AP.create(APP_MODE, AP_PASS, AP_CHANNEL, AP_HIDE);
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
   // start ESP-NOW service
   if (espNowPrep()) {
     // wait until connection has started or a failure occurs

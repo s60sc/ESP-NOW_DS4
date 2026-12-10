@@ -1,3 +1,4 @@
+
 /********************* LED Lamp Driver **********************/
 
 // Single-colour (analogWrite), WS2812 / SK6812 (rgbLedWrite), 3-pin RGB (ledcWrite)
@@ -180,28 +181,42 @@ void applyState() {
   portEXIT_CRITICAL(&m_mux);
 }
 
+// Set device status: colour and blink rate come from the predeclared table.
+static void updateStatusLed(DevStatus s) {
+  thisStatus = s;
+  applyState();
+}
+
+static void setLedBrightness(Brightness b) {
+  thisBright = b;
+  applyState();
+}
+
 static void setupLamp() {
   // setup lamp LED according to type
   if (!lampInit) {
-    char val[10];
+    char val[12];
+    bool lampCfgChanged = false; // only rewrite configs.txt when the board values differ
 #ifdef LED_GPIO_NUM
+    lampCfgChanged = (lampPin != LED_GPIO_NUM);
     lampPin = LED_GPIO_NUM;
-    itoa(lampPin, val, 10);
+    snprintf(val, sizeof(val), "%d", lampPin);
 #if !defined(STANDALONE)
     updateConfigVect("lampPin", val);
 #endif
 #endif // LED_GPIO_NUM
 #ifdef USE_WS2812
+    if (lampType != (int)LedType::WS2812) lampCfgChanged = true;
     lampType = (int)LedType::WS2812;
 #else
     if (lampType == 0) lampType = (int)LedType::Mono;
 #endif
-    itoa(lampType, val, 10);
+    snprintf(val, sizeof(val), "%d", lampType);
 #if !defined(STANDALONE)
     updateConfigVect("lampType", val);
 #endif
     thisLedType = (LedType)lampType;
-    char lampStr[10];
+    char lampStr[16];
     if (lampPin) {
       // hardware setup
       switch (thisLedType) {
@@ -209,66 +224,52 @@ static void setupLamp() {
           ledcAttach(lampPin, pwmFreqHz, 8);
           ledcAttach(lampPinG, pwmFreqHz, 8);
           ledcAttach(lampPinB, pwmFreqHz, 8);
-          strcpy(lampStr, "RGB3Pin");
+          snprintf(lampStr, sizeof(lampStr), "RGB3Pin");
           break;
         case LedType::WS2812:
-          // RMT set up on first call of rgbLedWrite()
-          strcpy(lampStr, "WS2812");
+          // rgbLedWrite() sets up RMT on first call
+          snprintf(lampStr, sizeof(lampStr), "WS2812");
           break;
         case LedType::Mono:
         default:
           analogWriteResolution(lampPin, 8);  // 8 bit
           analogWriteFrequency(lampPin, pwmFreqHz);
-          strcpy(lampStr, "Mono");
+          snprintf(lampStr, sizeof(lampStr), "Mono");
           break;
       }
       applyState();
       m_change = false;
       writeLed(m_onColor);  // initial state
-      if (ledHandle == NULL) xTaskCreateWithCaps(&ledTask, "ledTask", LED_STACK_SIZE, NULL, LED_PRI, &ledHandle, STACK_MEM);
+      if (ledHandle == NULL) {
+        if (xTaskCreateWithCaps(&ledTask, "ledTask", LED_STACK_SIZE, NULL, LED_PRI, &ledHandle, STACK_MEM) != pdPASS) {
+          LOG_ERR("Failed to create ledTask");
+          return; // Do not set lampInit to true if task creation fails
+        }
+      }
       lampInit = true;
-      lampLevel > 0 ? setLamp(lampLevel) : setLamp((uint8_t)Brightness::Medium);
+      if (lampLevel > 0) setLedBrightness ((Brightness)lampLevel);
+      // show lamp status during startup if off
+      else {
+        Brightness b = (lampType == (int)LedType::Mono) ? Brightness::High : Brightness::Low;
+        setLedBrightness(b);
+      }
  #ifdef LED_GPIO_NUM
-      updateStatus("save", "0", true);
+      if (lampCfgChanged) updateStatus("save", "0", true);
  #endif
       LOG_INF("%s LED available on pin %d", lampStr, lampPin);
     }
   } 
 }
 
-// Set device status: colour and blink rate come from the predeclared table.
-static void updateStatusLed(DevStatus s) {
-  thisStatus = s;
-  applyState();
-}
-
-// Set overall brightness (perceptually scaled)
-static void setLedBrightness(Brightness b) {
-  thisBright = b;
-  applyState();
-}
-
-void setLamp(uint8_t lampLevel) {
-  setLamp(DevStatus::READY, (Brightness)lampLevel);
-}
-
-void setLamp(DevStatus s, uint8_t lampLevel) {
-  setLamp(s, (Brightness)lampLevel);
-}
-
 void setLamp(DevStatus s) {
-  if (lampType == (int)LedType::WS2812) setLamp(s, Brightness::Low);
-  else setLamp(s, Brightness::High);
-}
-
-void setLamp(DevStatus s, Brightness b) {
   // control lamp status
   if (lampPin) {
     if (!lampInit) setupLamp();
-    if (lampInit) {
-      if (b == Brightness::Off && !appSetupDone) b = Brightness::Medium; // show lamp status during startup if off      
-      updateStatusLed(s);
-      setLedBrightness(b);
-    }
+    if (lampInit) updateStatusLed(s);
   }
+}
+
+void setLamp(uint8_t newLampLevel) {
+  // Set overall brightness (perceptually scaled)
+  setLedBrightness((Brightness)newLampLevel);
 }

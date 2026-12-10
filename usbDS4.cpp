@@ -96,36 +96,11 @@ bool prepUSB() {
 #define ANALOG_SEND_INTERVAL 20    // ms, 50 Hz
 #define LAST_BYTE            10
 
-enum Command : uint8_t {
-
-  CMD_NONE = 0,
-
-  CMD_FORWARD,
-  CMD_BACK,
-  CMD_LEFT,
-  CMD_RIGHT,
-
-  CMD_UP,
-  CMD_DOWN,
-
-  CMD_ACTION_1,
-  CMD_ACTION_2,
-  CMD_ACTION_3,
-  CMD_ACTION_4,
-
-  CMD_L1,
-  CMD_R1,
-  CMD_L2,
-  CMD_R2,
-
-  CMD_SHARE,
-  CMD_OPTIONS,
-  CMD_L3,
-  CMD_R3,
-
-  CMD_LEFT_STICK,
-  CMD_RIGHT_STICK,
-
+enum DS4button : uint8_t { CMD_NONE = 0,
+  CMD_LEFT, CMD_RIGHT, CMD_UP, CMD_DOWN,  // dpad
+  CMD_SQUARE_X, CMD_CROSS_A, CMD_CIRCLE_B, CMD_TRIANGLE_Y, CMD_SHARE_VIEW, CMD_OPTIONS_MENU, // face
+  CMD_L1_LB, CMD_R1_RB, CMD_L2_LT, CMD_R2_RT,  // triggers
+  CMD_LEFT_STICK, CMD_RIGHT_STICK, CMD_L3, CMD_R3, // thumbsticks
   CMD_COUNT  // keep last, not sent
 };
 
@@ -156,30 +131,30 @@ enum Command : uint8_t {
 #define L3              0x40
 #define R3              0x80
 
-// One table row per input: DS4 mask, display name, generic command.
+// One table row per input: DS4 mask, display name, generic button.
 // Used by the sender to decode reports and by the receiver to print names.
 struct InputMap {
   uint8_t     mask;
-  const char *name;
-  Command     command;
+  const char* name;
+  DS4button   button;
 };
 
 static const InputMap faceMap[] = {            // report byte 5, upper nibble
-  { SQUARE_X,     "Square/X",     CMD_ACTION_1 },
-  { CROSS_A,      "Cross/A",      CMD_FORWARD  },
-  { CIRCLE_B,     "Circle/B",     CMD_ACTION_2 },
-  { TRIANGLE_Y,   "Triangle/Y",   CMD_ACTION_3 },
+  { SQUARE_X,     "Square/X",     CMD_SQUARE_X   },
+  { CROSS_A,      "Cross/A",      CMD_CROSS_A    },
+  { CIRCLE_B,     "Circle/B",     CMD_CIRCLE_B   },
+  { TRIANGLE_Y,   "Triangle/Y",   CMD_TRIANGLE_Y },
 };
 
 static const InputMap btnMap[] = {             // report byte 6
-  { L1_LB,        "L1/LB",        CMD_L1       },
-  { R1_RB,        "R1/RB",        CMD_R1       },
-  { L2_LT,        "L2/LT",        CMD_L2       },
-  { R2_RT,        "R2/RT",        CMD_R2       },
-  { SHARE_VIEW,   "Share/View",   CMD_SHARE    },
-  { OPTIONS_MENU, "Options/Menu", CMD_OPTIONS  },
-  { L3,           "L3",           CMD_L3       },
-  { R3,           "R3",           CMD_R3       },
+  { L1_LB,        "L1/LB",        CMD_L1_LB      },
+  { R1_RB,        "R1/RB",        CMD_R1_RB      },
+  { L2_LT,        "L2/LT",        CMD_L2_LT      },
+  { R2_RT,        "R2/RT",        CMD_R2_RT      },
+  { SHARE_VIEW,   "Share/View",   CMD_SHARE_VIEW },
+  { OPTIONS_MENU, "Options/Menu", CMD_OPTIONS_MENU },
+  { L3,           "L3",           CMD_L3         },
+  { R3,           "R3",           CMD_R3         },
 };
 
 static const InputMap dpadMap[] = {            // mask = bit in dpadMask()
@@ -191,15 +166,15 @@ static const InputMap dpadMap[] = {            // mask = bit in dpadMask()
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
-static const char* commandName(uint8_t c) {
-  for (size_t i = 0; i < COUNT_OF(faceMap); i++) if (faceMap[i].command == c) return faceMap[i].name;
-  for (size_t i = 0; i < COUNT_OF(btnMap);  i++) if (btnMap[i].command  == c) return btnMap[i].name;
-  for (size_t i = 0; i < COUNT_OF(dpadMap); i++) if (dpadMap[i].command == c) return dpadMap[i].name;
+static const char* buttonName(uint8_t c) {
+  for (size_t i = 0; i < COUNT_OF(faceMap); i++) if (faceMap[i].button == c) return faceMap[i].name;
+  for (size_t i = 0; i < COUNT_OF(btnMap);  i++) if (btnMap[i].button  == c) return btnMap[i].name;
+  for (size_t i = 0; i < COUNT_OF(dpadMap); i++) if (dpadMap[i].button == c) return dpadMap[i].name;
   switch (c) {
     case CMD_LEFT_STICK:  return "Left stick";
     case CMD_RIGHT_STICK: return "Right stick";
     case CMD_NONE:   return "Heartbeat";
-    default:              return "?";
+    default: return "?";
   }
 }
 
@@ -263,24 +238,24 @@ static void processDpad(uint8_t oldValue, uint8_t newValue) {
   // Releases first, then presses (diagonals are treated as two directions)
   for (size_t i = 0; i < COUNT_OF(dpadMap); i++) {
     uint8_t bit = dpadMap[i].mask;
-    packet.button = dpadMap[i].command;
+    packet.button = dpadMap[i].button;
     packet.state = 0;
     if ((changed & bit) && !(newMask & bit)) appControllerCommand(packet);
   }
   for (size_t i = 0; i < COUNT_OF(dpadMap); i++) {
     uint8_t bit = dpadMap[i].mask;
-    packet.button = dpadMap[i].command;
+    packet.button = dpadMap[i].button;
     packet.state = 1;
     if ((changed & bit) && (newMask & bit)) appControllerCommand(packet);
   }
 }
 
-static void processButton(uint8_t oldValue, uint8_t newValue, uint8_t mask, Command command) {
+static void processButton(uint8_t oldValue, uint8_t newValue, uint8_t mask, DS4button button) {
   if ((oldValue ^ newValue) & mask) {
     bool pressed = newValue & mask;
     AppControllerPacket packet;
     packet.command = 'F';
-    packet.button = command;
+    packet.button = button;
     packet.state   = pressed ? 1 : 0;
     packet.trigger = 0;
     packet.stickX  = 0;
@@ -334,7 +309,7 @@ static void sendAnalog() {
   // Left trigger
   uint8_t l2 = curL2;
   if (abs((int)l2 - (int)oldL2) >= TRIGGER_THRESHOLD || (l2 == 0 && oldL2 != 0)) {
-    packet.button = CMD_L2;
+    packet.button = CMD_L2_LT;
     packet.state   = l2 ? 1 : 0;
     packet.trigger = l2;
     packet.stickX  = 0;
@@ -345,7 +320,7 @@ static void sendAnalog() {
   // Right trigger
   uint8_t r2 = curR2;
   if (abs((int)r2 - (int)oldR2) >= TRIGGER_THRESHOLD || (r2 == 0 && oldR2 != 0)) {
-    packet.button = CMD_R2;
+    packet.button = CMD_R2_RT;
     packet.state   = r2 ? 1 : 0;
     packet.trigger = r2;
     packet.stickX  = 0;
@@ -370,14 +345,14 @@ static void processDS4Report(const uint8_t* r) {
   // D-pad and face buttons
   uint8_t a = r[R_BTN_A];
   processDpad(oldBtnA, a);
-  for (size_t i = 0; i < COUNT_OF(faceMap); i++) processButton(oldBtnA, a, faceMap[i].mask, faceMap[i].command);
+  for (size_t i = 0; i < COUNT_OF(faceMap); i++) processButton(oldBtnA, a, faceMap[i].mask, faceMap[i].button);
   oldBtnA = a;
 
   // Other buttons
   uint8_t b = r[R_BTN_B];
   for (size_t i = 0; i < COUNT_OF(btnMap); i++) {
-    if (btnMap[i].command == CMD_L2 || btnMap[i].command == CMD_R2) continue;
-    processButton(oldBtnB, b, btnMap[i].mask, btnMap[i].command);
+    if (btnMap[i].button == CMD_L2_LT || btnMap[i].button == CMD_R2_RT) continue;
+    processButton(oldBtnB, b, btnMap[i].mask, btnMap[i].button);
   }
   oldBtnB = b;
 
@@ -445,20 +420,20 @@ static void showHID(const uint8_t* r) {
 }
 
 void showControllerCommand(const AppControllerPacket &p) {
-  // display name of received command and values
+  // display name of received button and values
   if (p.button > CMD_NONE) {
-    bool analog = (p.button == CMD_LEFT_STICK || p.button == CMD_RIGHT_STICK || p.button == CMD_L2 || p.button == CMD_R2);
+    bool analog = (p.button == CMD_LEFT_STICK || p.button == CMD_RIGHT_STICK || p.button == CMD_L2_LT || p.button == CMD_R2_RT);
     if (analog) {
-      if (p.button >= CMD_LEFT_STICK) LOG_RAW("%-12s stickX=%d stickY=%d\n", commandName(p.button), p.stickX, p.stickY);
-      else LOG_RAW("%-12s state=%u trigger=%u\n", commandName(p.button), p.state, p.trigger);
-    } else LOG_RAW("%-12s %s\n", commandName(p.button), p.state ? "PRESSED" : "released");
+      if (p.button >= CMD_LEFT_STICK) LOG_RAW("%-12s stickX=%d stickY=%d\n", buttonName(p.button), p.stickX, p.stickY);
+      else LOG_RAW("%-12s state=%u trigger=%u\n", buttonName(p.button), p.state, p.trigger);
+    } else LOG_RAW("%-12s %s\n", buttonName(p.button), p.state ? "PRESSED" : "released");
   }
 }
 
 void releaseDS4inputs() {
   // Release everything in case active
   AppControllerPacket p = {'F', 0, 0, 0, 0, 0};
-  for (uint8_t c = CMD_FORWARD; c < CMD_COUNT; c++) {
+  for (uint8_t c = CMD_LEFT; c < CMD_COUNT; c++) {
     p.button = c;
     appControllerCommand(p);
   }
